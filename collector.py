@@ -22,7 +22,11 @@ challenger_url = f"{platform_url}/tft/league/v1/challenger"
 grandmaster_url = f"{platform_url}/tft/league/v1/grandmaster"
 master_url = f"{platform_url}/tft/league/v1/master"
 
-rank_urls = {"challenger": challenger_url, "grandmaster": grandmaster_url}
+rank_urls = {
+    "challenger": challenger_url,
+    "grandmaster": grandmaster_url,
+    "master": master_url,
+}
 
 request_times = deque()
 existing_matches = {file.stem for file in Path("data").rglob("*.json")}
