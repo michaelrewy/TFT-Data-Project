@@ -22,6 +22,8 @@ challenger_url = f"{platform_url}/tft/league/v1/challenger"
 grandmaster_url = f"{platform_url}/tft/league/v1/grandmaster"
 master_url = f"{platform_url}/tft/league/v1/master"
 
+rank_urls = {"challenger": challenger_url, "grandmaster": grandmaster_url}
+
 request_times = deque()
 existing_matches = {file.stem for file in Path("data").rglob("*.json")}
 
@@ -148,7 +150,7 @@ def write_matches(match_ids, folder):
         write_match_data(match_id, folder)
 
 
-def run_challenger_collector(game_count=10, pause_seconds=1800):
+def run_matches_collector(game_count=10, pause_seconds=1800):
     cycle = 0
 
     try:
@@ -158,9 +160,8 @@ def run_challenger_collector(game_count=10, pause_seconds=1800):
 
             # Collect matches from Riot
             try:
-                get_challenger_matches_data(
-                    challenger_url, "challenger_matches", game_count
-                )
+                for rank, url in rank_urls.items():
+                    get_ranked_matches_data(url, f"{rank}_matches", game_count)
 
             except requests.exceptions.RequestException as e:
                 if e.response is not None and e.response.status_code in (401, 403):
@@ -171,7 +172,10 @@ def run_challenger_collector(game_count=10, pause_seconds=1800):
 
             # Upload locally saved matches to S3
             print("Uploading matches to S3...")
-            failed_files = upload_matches("data/challenger_matches")
+            failed_files = []
+
+            for rank in rank_urls:
+                failed_files.extend(upload_matches(f"data/{rank}_matches"))
 
             print(f"Failed uploads: {len(failed_files)}")
             print(f"Cycle {cycle} complete")
@@ -183,32 +187,10 @@ def run_challenger_collector(game_count=10, pause_seconds=1800):
         print("Collector stopped.")
 
 
-def get_challenger_matches_data(challenger_url, folder, game_count):
-    challenger_data = get_response_json(challenger_url)
+def get_ranked_matches_data(rank_url, folder, game_count):
+    ranked_data = get_response_json(rank_url)
     puuids = []
-    for entry in challenger_data["entries"]:
-        puuids.append(entry["puuid"])
-
-    for puuid in tqdm(puuids, desc="Processing players"):
-        match_ids = get_match_ids(puuid, game_count)
-        write_matches(match_ids, folder)
-
-
-def get_grandmaster_matches_data(challenger_url, folder, game_count):
-    grandmaster_data = get_response_json(challenger_url)
-    puuids = []
-    for entry in grandmaster_data["entries"]:
-        puuids.append(entry["puuid"])
-
-    for puuid in tqdm(puuids, desc="Processing players"):
-        match_ids = get_match_ids(puuid, game_count)
-        write_matches(match_ids, folder)
-
-
-def get_master_matches_data(challenger_url, folder, game_count):
-    master_data = get_response_json(challenger_url)
-    puuids = []
-    for entry in master_data["entries"]:
+    for entry in ranked_data["entries"]:
         puuids.append(entry["puuid"])
 
     for puuid in tqdm(puuids, desc="Processing players"):
@@ -238,13 +220,18 @@ def upload_match(file_path):
     print(f"Uploaded: {file_path.name}")
 
 
-def upload_matches(folder):
+def upload_matches(folder, delete_after_upload=False):
     folder = Path(folder)
     failed_files = []
 
     for file_path in tqdm(folder.glob("*.json"), desc="Uploading matches"):
         try:
             upload_match(file_path)
+            if delete_after_upload:
+                try:
+                    file_path.unlink()
+                except OSError as e:
+                    print(f"Cleanup failed: {file_path.name}: {e}")
         except (S3UploadFailedError, BotoCoreError, ClientError) as e:
             print(f"Upload failed: {file_path.name}: {e}")
             failed_files.append(file_path)
@@ -286,4 +273,4 @@ existing_matches.update(Path(key).stem for key in uploaded_keys)
 
 
 if __name__ == "__main__":
-    run_challenger_collector(game_count=10, pause_seconds=1800)
+    run_matches_collector(game_count=10, pause_seconds=1800)
